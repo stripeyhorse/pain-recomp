@@ -4,10 +4,13 @@ spu-images/
 recompiled/
 spu/
 build/
+build-*/
 *.log
 
-# Game data never belongs in this repo
+# Game data, and apps built from it, never belong in this repo
 game/
+GameData/
+*.ipa
 *.zip
 *.iso
 EBOOT.BIN

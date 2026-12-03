@@ -7,6 +7,22 @@ reimplementation of the PS3 system libraries. You supply your own legally
 obtained disc dump. Decrypted executables, lifted sources, game files and
 frame captures stay local.
 
+## Which version of the game
+
+| | |
+|---|---|
+| Game | PAIN, European PS3 **disc** release |
+| Title ID | **BCES00548** |
+| Version | **01.00**, with no update installed |
+| Decrypted `EBOOT.elf`, SHA-256 | `411d00aa3809706376bc8fe55e309844310e37e69152bdbb15627be5833fe40b` |
+
+Other regions, the PSN release and patched copies do not work. The port
+contains native code made from this exact executable.
+
+This repository has no game files, no translated game code and no ready-made
+app. An app built from it contains code translated from your copy of the
+game, so do not share the builds.
+
 ## Status
 
 - **Playable offline on macOS arm64 with Metal and Linux x86-64 with
@@ -30,10 +46,14 @@ frame captures stay local.
   in `settings.ini` for the session. It sets the live Crash Course
   completion stat and filters that temporary change out of the profile
   write. DLC assets must be present on the disc.
-- **Online stays locked.** The native menu checks network readiness in
-  addition to progression. Online requires compatible PSN and PAIN
-  Medius services. The toolkit's optional psnr client provides parts of PSN
-  emulation. PAIN's end-to-end service path is unverified.
+- **Main menu.** Single Player, Multiplayer and the Trophy Room open without
+  finishing Crash Course first (`skip_crash_course = off` in `settings.ini`
+  restores the lock). Online is removed, because its servers are gone. Quit
+  takes the place of a developer entry the game keeps hidden.
+- **iPhone (A20), early.** Boots, reaches the menus and plays a Crash Course
+  level at about 30 FPS in the iPhone Duo simulator with the on-screen
+  controller. It installs on a real iPhone, but play there is unconfirmed.
+  See [iPhone](#iphone).
 
 - **PS5 Phase A: cross-builds as a Prospero ELF (null backend).**
   Real-console headless verification is Phase B.
@@ -109,6 +129,85 @@ toolkit checkout lacks `include/ps3emu/runtime_hooks.h`, apply the supplied
 ```sh
 git -C ../ps3recomp apply ../pain-recomp/patches/pose-pin-runtime-hooks.patch
 ```
+
+### iPhone
+
+You need:
+
+- an iPhone with an A20 chip (iPhone 18 family or iPhone Duo) on iOS 26 or
+  later. The build uses A20 instructions, so older iPhones cannot run it;
+- an Apple silicon Mac with Xcode 27, CMake and Ninja;
+- an Apple ID. A free one is enough;
+- your own dump of the version above;
+- about 2.5 GB free on the iPhone.
+
+**1. Prepare your game.** Check out this repository and the `master` branch of
+[stripeyhorse/ps3recomp](https://github.com/stripeyhorse/ps3recomp) side by
+side, then follow [Workstation preparation](#workstation-preparation). This is
+the long part: the SPU sources take manual steps from [NOTES.md](NOTES.md), and
+nobody has yet repeated the whole preparation from a fresh checkout.
+
+**2. Build the app.** Fetch the sources of SDL 2.32, glslang and SPIRV-Cross
+once, then build.
+
+```sh
+mkdir -p ../deps-src
+git clone --depth 1 -b release-2.32.10 https://github.com/libsdl-org/SDL ../deps-src/SDL-release-2.32.10
+git clone https://github.com/KhronosGroup/glslang ../deps-src/glslang
+git -C ../deps-src/glslang checkout 5d525ee
+git clone https://github.com/KhronosGroup/SPIRV-Cross ../deps-src/SPIRV-Cross
+git -C ../deps-src/SPIRV-Cross checkout 57e4efc
+DEPS_SRC="$PWD/../deps-src" scripts/ios_deps.sh iphoneos
+
+scripts/ios_build.sh device     # build-iphoneos/PAIN.app
+scripts/ios_ipa.sh              # build-iphoneos/PAIN.ipa
+```
+
+For the simulator, run `ios_deps.sh iphonesimulator` and `ios_build.sh sim`.
+
+**3. Make the game data folder.** Use the `GAME_DIR` from step 1. The script
+checks that it is the right version of the game.
+
+```sh
+scripts/ios_gamedata.sh         # build-iphoneos/GameData, about 2.3 GB
+```
+
+```
+GameData/
+  EBOOT.elf                     the decrypted executable
+  PS3_GAME/                     the disc's PS3_GAME folder
+  hdd0/game/BCES00548/          the cache extracted from the disc
+  levels/modules/               the prepared level modules
+```
+
+**4. Install.** Add your Apple ID in Xcode › Settings › Apple Accounts, then
+choose your team › Manage Certificates › + › Apple Development. Plug in the
+iPhone, tap Trust, and turn on Settings › Privacy & Security › Developer Mode.
+
+```sh
+PAIN_BUNDLE_ID=com.example.yourname.pain scripts/ios_install.sh
+```
+
+Use an ID of your own, because Apple ties each one to a single account. Use
+the same ID every time. The script signs the app, installs it and copies
+`GameData` to the iPhone. If the iPhone will not open PAIN, trust your account
+in Settings › General › VPN & Device Management.
+
+With a free Apple ID the app stops opening after 7 days. Run step 4 again to
+renew it. The game data and saves stay on the iPhone.
+
+**Copying the files yourself.** Open PAIN once, then use either of these. Tap
+*Check again* in PAIN when the copy finishes.
+
+- Finder: select the iPhone, open Files, and drag the `GameData` folder onto
+  PAIN.
+- Files app on the iPhone: copy the `GameData` folder into On My iPhone › PAIN.
+
+`EBOOT.elf` must be directly inside `GameData`.
+
+**Playing.** The on-screen controller appears over the game and hides when you
+use a paired controller. Settings › Apps › PAIN can move it below the picture
+and show the frame rate. Logs are in the Files app under PAIN › Logs.
 
 ### Cross-build for PS5
 
