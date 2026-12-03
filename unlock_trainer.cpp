@@ -178,7 +178,10 @@ void install_unlock_trainer()
 {
     const auto* requested = std::getenv("PAIN_UNLOCK_ALL");
     g_pain_unlock_all = requested && std::strcmp(requested, "1") == 0;
-    if (!g_pain_unlock_all) return;
+    // The game locks Single Player, Multiplayer and the Trophy Room until Crash Course is finished. The session-only
+    // T_TUTORIAL below opens them, and unlocks nothing else.
+    const auto* skip = std::getenv("PAIN_SKIP_CRASH_COURSE");
+    if (!g_pain_unlock_all && skip && std::strcmp(skip, "0") == 0) return;
     // Guard the BCES00548 profile and save callback ABI before using it.
     if (vm_read32(0x00bf9a54) == profile_owner &&
         vm_read32(0x00bfc430) == save_state &&
@@ -190,7 +193,8 @@ void install_unlock_trainer()
         vm_commit(save_copy, profile_capacity) == 0) {
         ppu_register_function(0x001aebec, save_file);
         trainer_ready = true;
-        std::fprintf(stderr, "[pain trainer] PAIN_UNLOCK_ALL=1, profile hook installed\n");
+        std::fprintf(stderr, "[pain trainer] %s, profile hook installed\n",
+                     g_pain_unlock_all ? "PAIN_UNLOCK_ALL=1" : "Crash Course not required");
     } else {
         std::fprintf(stderr, "[pain trainer] profile hook unavailable, using guarded lift fallback\n");
     }

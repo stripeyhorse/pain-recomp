@@ -16,6 +16,7 @@
 #include <cstring>
 
 extern "C" void ppu_register_function(uint64_t address, void (*function)(ppu_context*));
+extern "C" void ps3_host_quit(const char* why);   // cellSysutil.c
 
 void original_func_0024487C(ppu_context*);
 void original_func_0024206C(ppu_context*);
@@ -65,6 +66,19 @@ std::array<uint32_t, group_fields.size()> audio_fields;
 std::array<uint32_t, 16> audio_titles;
 uint32_t audio_sidebar_next;
 constexpr uint32_t sidebar_label = row_store + 0x4800;
+
+// The main menu's last row, TestScene, is a developer entry the game hides. It becomes Quit. Online, which needs
+// servers that are gone, leaves the list the game draws and navigates.
+constexpr uint32_t main_screen_hash = 0xfaf0ca5b;
+constexpr uint32_t main_group_hash = 0x94a5e589;
+constexpr uint32_t online_hash = 0xd38ab2ee;
+constexpr uint32_t test_scene_hash = 0xdc0b6413;
+constexpr uint32_t online_index = 2;
+constexpr uint32_t quit_index = 7;
+constexpr uint32_t quit_labels = row_store + 0x4820;
+constexpr uint32_t quit_label_size = 16;
+bool selection_hook_installed;
+uint32_t main_screen;
 
 using namespace std::literals;
 constexpr std::array toggle{"off"sv, "on"sv};
@@ -296,6 +310,39 @@ void append_audio_settings(uint32_t manager, uint32_t screen, uint32_t group)
                                 display_count + image_count);
 }
 
+void edit_main_menu(uint32_t manager, uint32_t screen, uint32_t group)
+{
+    if (!screen || !group || vm_read32(screen) != 1 || vm_read32(screen + 8) != main_screen_hash ||
+        vm_read32(screen + 0x14) != group || vm_read32(group) != 10 || vm_read32(group + 8) != main_group_hash ||
+        vm_read32(group + 0x168) != quit_index + 1)
+        return;
+    const auto first = vm_read32(group + 0x15c);
+    const auto row = first + quit_index * row_size, extras = row - 2 * row_size, online = first + online_index * row_size;
+    const auto handler = selected_handler(manager);
+    const auto text = first ? vm_read32(row + 0x15c) : 0;
+    if (!text || vm_read32(row) != 11 || vm_read32(row + 8) != test_scene_hash || vm_read32(text) != 8 ||
+        vm_read32(online) != 11 || vm_read32(online + 8) != online_hash ||
+        handler == no_handler) {
+        if (verbose()) std::fprintf(stderr, "[settings/native] main menu graph did not match\n");
+        return;
+    }
+    main_screen = screen;
+    vm_write32(online - row_size + 0x158, online + row_size);
+    vm_write32(row + 0x128, 0);           // Selectable.
+    vm_write32(row + 0x144, no_handler);  // No availability check: always shown.
+    vm_write32(row + 0x164, handler);
+    vm_write32(row + 0x16c, vm_read32(extras + 0x16c));
+    vm_write32(row + 0x170, 0xfffffffd);  // Keep this screen after Cross.
+    // The text's 15 strings are in the console's language order.
+    constexpr std::array labels{"QUIT", "QUITTER", "SALIR", "BEENDEN", "ESCI"};
+    for (uint32_t i = 0; i < labels.size(); ++i)
+        std::snprintf(reinterpret_cast<char*>(vm_base + quit_labels + i * quit_label_size), quit_label_size, "%s", labels[i]);
+    for (uint32_t language = 0; language < 15; ++language)
+        vm_write32(text + 0x164 + language * 4,
+                   quit_labels + (language >= 1 && language <= labels.size() ? language - 1 : 0) * quit_label_size);
+    if (verbose()) std::fprintf(stderr, "[settings/native] main menu: Quit added, Online removed\n");
+}
+
 void refresh_menu(ppu_context* ctx, uint32_t manager, Page page, uint32_t selected)
 {
     // The native painter holds the active group's address. Replace its list
@@ -353,6 +400,11 @@ void refresh_menu(ppu_context* ctx, uint32_t manager, Page page, uint32_t select
 
 bool select_added_row(ppu_context* ctx)
 {
+    if (main_screen && ctx->gpr[4] == main_screen && ctx->gpr[3] == quit_index) {
+        ps3_host_quit("main menu");
+        ctx->gpr[3] = 0;
+        return true;
+    }
     if (!audio_screen || ctx->gpr[4] != audio_screen || ctx->gpr[5] < 0x118c) return false;
     const auto manager = static_cast<uint32_t>(ctx->gpr[5]) - 0x118c;
     const auto row = static_cast<uint32_t>(ctx->gpr[3]);
@@ -509,16 +561,17 @@ bool matches(uint32_t slot, uint32_t address)
 void install_native_hooks()
 {
     const bool selection = matches(0x00bf9114, 0x00146de0);
+    const bool store = selection && vm_commit(row_store, 0x5000) == 0;
+    selection_hook_installed = store;
     if (selection) ppu_register_function(0x00146de0, debug_selected);
     if (selection && matches(0x00bf93d0, 0x00146fd0) &&
         vm_read32(frontend_state_slot) == 0x00f01630) {
         ppu_register_function(0x00146fd0, sync_rate_available);
         if (verbose()) std::fprintf(stderr, "[settings/native] Sync Rate binding installed\n");
     }
-    if (selection && matches(0x00bf92b4, 0x001541b4) &&
+    if (store && matches(0x00bf92b4, 0x001541b4) &&
         vm_read32(0x00bf9a54) == 0x00d88c00 &&
-        vm_read32(0x00bf9d4c) == audio_profile_keys[2] &&
-        vm_commit(row_store, 0x5000) == 0) {
+        vm_read32(0x00bf9d4c) == audio_profile_keys[2]) {
         audio_hook_installed = true;
         ppu_register_function(0x001541b4, audio_menu);
     } else {
@@ -542,11 +595,12 @@ void install_native_hooks()
 // the instance immediately before the game materializes its navigation grid.
 void func_0024487C(ppu_context* ctx)
 {
-    if (pain_settings::audio_hook_installed) {
-        const auto manager = static_cast<uint32_t>(ctx->gpr[3]) - 0x120;
-        const auto screen = vm_read32(manager + 0x1188);
-        pain_settings::append_audio_settings(manager, screen, static_cast<uint32_t>(ctx->gpr[4]));
-    }
+    const auto manager = static_cast<uint32_t>(ctx->gpr[3]) - 0x120;
+    const auto group = static_cast<uint32_t>(ctx->gpr[4]);
+    if (pain_settings::audio_hook_installed)
+        pain_settings::append_audio_settings(manager, vm_read32(manager + 0x1188), group);
+    if (pain_settings::selection_hook_installed)
+        pain_settings::edit_main_menu(manager, vm_read32(manager + 0x1188), group);
     original_func_0024487C(ctx);
 }
 

@@ -59,6 +59,7 @@ constexpr std::array options{
     Option{"vulkan_window", "PS3RECOMP_VK_WINDOW", "off", Kind::toggle},
     Option{"vulkan_guest_programs", "PS3RECOMP_VK_GUEST_PROGRAMS", "off", Kind::toggle},
     Option{"unlock_trainer", "PAIN_UNLOCK_ALL", "off", Kind::toggle},
+    Option{"skip_crash_course", "PAIN_SKIP_CRASH_COURSE", "on", Kind::toggle},
     Option{"pin_pose_at_kick", "PAIN_PIN_POSE_AT_KICK", "on", Kind::toggle},
     Option{"creator_first", "PS3_CREATOR_FIRST", "on", Kind::toggle},
     Option{"fifo_park_grace_ms", "GCM_PARK_GRACE_MS", "2000", Kind::number, 0, 60000},
