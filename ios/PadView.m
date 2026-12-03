@@ -10,6 +10,7 @@ enum { SELECT = 1 << 0, START = 1 << 3, UP = 1 << 4, RIGHT = 1 << 5, DOWN = 1 <<
 @interface PadControl : NSObject
 @property (nonatomic) uint32_t button;      // 0: a stick
 @property (nonatomic) CGPoint centre;
+@property (nonatomic) CGPoint origin;       // sticks: the middle while held, where the thumb came down
 @property (nonatomic) CGSize size;
 @property (nonatomic) CAShapeLayer *shape;
 @property (nonatomic) CALayer *knob;        // sticks only
@@ -24,7 +25,7 @@ static const CGFloat kButton = 50, kStick = 124, kKnob = 54, kShoulderW = 72, kS
     NSMutableArray<PadControl *> *_controls;
     PadControl *_left, *_right;
     CGFloat _scale;
-    NSMapTable<UITouch *, PadControl *> *_touches;   // the control each touch began on
+    NSMapTable<UITouch *, PadControl *> *_touches;   // the control under each finger
 }
 
 - (instancetype)initWithFrame:(CGRect)frame
@@ -153,19 +154,56 @@ static const CGFloat kButton = 50, kStick = 124, kKnob = 54, kShoulderW = 72, kS
     }
 }
 
-// The nearest control within reach of a finger: a little outside its edge still counts.
+// How far a point is outside a control's edge.
+- (CGFloat)from:(CGPoint)p to:(PadControl *)c
+{
+    const CGFloat w = c.size.width * _scale / 2, h = c.size.height * _scale / 2;
+    const CGFloat dx = fabs(p.x - c.centre.x), dy = fabs(p.y - c.centre.y);
+    return c.size.width == c.size.height ? fmax(0, hypot(dx, dy) - w) : hypot(fmax(0, dx - w), fmax(0, dy - h));
+}
+
+// The nearest control a finger comes down on. A little outside a button still counts, and more outside a stick.
 - (PadControl *)controlAt:(CGPoint)p
 {
     PadControl *best = nil;
     CGFloat nearest = 14;
     for (PadControl *c in _controls) {
-        const CGFloat w = c.size.width * _scale / 2, h = c.size.height * _scale / 2;
-        const CGFloat dx = fmax(0, fabs(p.x - c.centre.x) - w), dy = fmax(0, fabs(p.y - c.centre.y) - h);
-        const CGFloat d = c.size.width == c.size.height ? fmax(0, hypot(p.x - c.centre.x, p.y - c.centre.y) - w)
-                                                       : hypot(dx, dy);
+        const CGFloat d = [self from:p to:c];
+        if (d < nearest) { nearest = d; best = c; }
+    }
+    if (best) return best;
+    nearest = 40;
+    for (PadControl *c in @[ _left, _right ]) {
+        const CGFloat d = [self from:p to:c];
         if (d < nearest) { nearest = d; best = c; }
     }
     return best;
+}
+
+// A thumb may slide to another button of the same cluster, once it is clearly nearer to that one.
+- (PadControl *)slide:(PadControl *)from to:(CGPoint)p
+{
+    const uint32_t clusters[] = { UP | DOWN | LEFT | RIGHT, TRIANGLE | CIRCLE | CROSS | SQUARE, L1 | L2, R1 | R2 };
+    uint32_t cluster = 0;
+    for (int i = 0; i < 4; i++) if (from.button & clusters[i]) cluster = clusters[i];
+    PadControl *best = from;
+    CGFloat nearest = fmin(14, [self from:p to:from] - 6);
+    for (PadControl *c in _controls) {
+        if (c == from || !(c.button & cluster)) continue;
+        const CGFloat d = [self from:p to:c];
+        if (d < nearest) { nearest = d; best = c; }
+    }
+    return best;
+}
+
+// The furthest a stick moves, in points.
+- (CGFloat)range { return 44 * _scale; }
+
+// A stick's middle, kept far enough from the edges of the screen to push it every way.
+- (CGPoint)originAt:(CGPoint)p
+{
+    const CGRect b = CGRectInset(self.bounds, [self range], [self range]);
+    return CGPointMake(fmin(fmax(p.x, CGRectGetMinX(b)), CGRectGetMaxX(b)), fmin(fmax(p.y, CGRectGetMinY(b)), CGRectGetMaxY(b)));
 }
 
 - (void)update
@@ -173,40 +211,45 @@ static const CGFloat kButton = 50, kStick = 124, kKnob = 54, kShoulderW = 72, kS
     uint32_t buttons = 0;
     uint8_t axis[4] = { 128, 128, 128, 128 };
     NSMutableSet<PadControl *> *held = [NSMutableSet set];
-    for (UITouch *touch in _touches) {
+    for (UITouch *touch in _touches.keyEnumerator.allObjects) {
         PadControl *c = [_touches objectForKey:touch];
         const CGPoint p = [touch locationInView:self];
         if (c.button) {
-            // A thumb may slide from one button to the next.
-            PadControl *now = [self controlAt:p];
-            if (now.button) c = now;
+            c = [self slide:c to:p];
+            [_touches setObject:c forKey:touch];
             buttons |= c.button;
             [held addObject:c];
             continue;
         }
         [held addObject:c];
-        const CGFloat range = ((kStick - kKnob) / 2 + 6) * _scale;
-        CGFloat x = (p.x - c.centre.x) / range, y = (p.y - c.centre.y) / range;
-        const CGFloat n = hypot(x, y);
-        if (n > 1) { x /= n; y /= n; }
+        const CGFloat range = [self range], still = 0.08;   // a resting thumb trembles
+        CGFloat x = p.x - c.origin.x, y = p.y - c.origin.y, n = hypot(x, y);
+        if (n > range) {   // the stick follows a thumb past its rim, so turning back answers at once
+            c.origin = [self originAt:CGPointMake(p.x - x / n * range, p.y - y / n * range)];
+            x = p.x - c.origin.x; y = p.y - c.origin.y; n = hypot(x, y);
+        }
+        const CGFloat push = fmax(0, fmin(1, n / range) - still) / (1 - still);
         const int at = c == _left ? 0 : 2;
-        axis[at] = (uint8_t)lround(128 + x * 127);
-        axis[at + 1] = (uint8_t)lround(128 + y * 127);
+        axis[at] = (uint8_t)lround(128 + (n > 0 ? x / n * push : 0) * 127);
+        axis[at + 1] = (uint8_t)lround(128 + (n > 0 ? y / n * push : 0) * 127);
     }
     ps3_pad_set_touch(buttons, axis[0], axis[1], axis[2], axis[3]);
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
     for (PadControl *c in _controls) {
-        c.shape.fillColor = [UIColor colorWithWhite:[held containsObject:c] && c.button ? 1 : 0
-                                              alpha:0.35].CGColor;
+        const BOOL on = [held containsObject:c];
+        [CATransaction begin];
+        [CATransaction setDisableActions:c.button || on];   // only a stick let go glides back
+        [CATransaction setAnimationDuration:0.1];
         if (c.knob) {
             const int at = c == _left ? 0 : 2;
             const CGFloat travel = (kStick - kKnob) / 2;
+            c.shape.position = on ? c.origin : c.centre;
             c.knob.position = CGPointMake(kStick / 2 + (axis[at] - 128) / 127.0 * travel,
                                           kStick / 2 + (axis[at + 1] - 128) / 127.0 * travel);
+        } else {
+            c.shape.fillColor = [UIColor colorWithWhite:on ? 1 : 0 alpha:on ? 0.5 : 0.35].CGColor;
         }
+        [CATransaction commit];
     }
-    [CATransaction commit];
 }
 
 - (void)releaseAll
@@ -218,8 +261,14 @@ static const CGFloat kButton = 50, kStick = 124, kKnob = 54, kShoulderW = 72, kS
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
     for (UITouch *t in touches) {
-        PadControl *c = [self controlAt:[t locationInView:self]];
-        if (c) [_touches setObject:c forKey:t];
+        const CGPoint p = [t locationInView:self];
+        PadControl *c = [self controlAt:p];
+        if (!c) continue;
+        if (!c.button) {
+            if ([_touches.objectEnumerator.allObjects containsObject:c]) continue;   // one thumb to a stick
+            c.origin = [self originAt:p];
+        }
+        [_touches setObject:c forKey:t];
     }
     [self update];
 }
