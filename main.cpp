@@ -69,6 +69,7 @@
 #include <atomic>
 #include <mutex>
 #include <pthread.h>
+#include <TargetConditionals.h>
 #endif
 
 #ifdef _WIN32
@@ -790,7 +791,7 @@ static int run_guest(uint32_t entry, uint32_t stack_top)
     g.entry = entry; g.stack_top = stack_top; g.rc = 0; g.done = 0;
     pthread_attr_t attr;
     pthread_attr_init(&attr);
-    pthread_attr_setstacksize(&attr, 256u * 1024u * 1024u);
+    pthread_attr_setstacksize(&attr, (TARGET_OS_IPHONE ? 64u : 256u) * 1024u * 1024u);
     pthread_t th;
     int err = pthread_create(&th, &attr, guest_thread, &g);
     pthread_attr_destroy(&attr);
@@ -798,6 +799,7 @@ static int run_guest(uint32_t entry, uint32_t stack_top)
         fprintf(stderr, "[boot] could not start the guest thread (%d)\n", err);
         return -1;
     }
+#if !TARGET_OS_IPHONE   /* there the app owns the run loop and this is not its main thread */
     /* Short slices: CFRunLoopStop only ends a run that is already going, and
      * each slice ends with this thread pumping the window's events. */
     while (!__atomic_load_n(&g.done, __ATOMIC_ACQUIRE)) {
@@ -806,6 +808,7 @@ static int run_guest(uint32_t entry, uint32_t stack_top)
             !window_closed.load(std::memory_order_relaxed) && rsx_backend_pump() != 0)
             window_closed.store(true, std::memory_order_release);
     }
+#endif
     pthread_join(th, nullptr);
     return g.rc;
 }
@@ -813,7 +816,11 @@ static int run_guest(uint32_t entry, uint32_t stack_top)
 static int run_guest(uint32_t entry, uint32_t stack_top) { return ppu_run(entry, stack_top); }
 #endif
 
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+extern "C" int pain_main(int argc, char** argv)   /* ios/main.m, on a thread of its own */
+#else
 int main(int argc, char** argv)
+#endif
 {
     if (argc < 2) {
         printf("usage: %s <PPU ELF>\n", argv[0]);

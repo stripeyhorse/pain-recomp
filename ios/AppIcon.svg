@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 180 180">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#1e96e1"/><stop offset="1" stop-color="#285aa5"/></linearGradient>
+    <pattern id="holes" x="1" y="1" width="10" height="11" patternUnits="userSpaceOnUse"><circle cx="5" cy="5.5" r="2" fill="#a86842"/></pattern>
+    <g id="plaster">
+      <rect x="19" y="68" width="142" height="44" rx="22" fill="#e0a070" stroke="#16141a" stroke-width="6"/>
+      <rect x="32" y="74" width="30" height="33" fill="url(#holes)"/>
+      <rect x="121" y="74" width="30" height="33" fill="url(#holes)"/>
+      <rect x="68" y="71" width="44" height="38" fill="#f2c89e"/>
+    </g>
+  </defs>
+  <rect width="180" height="180" fill="url(#sky)"/>
+  <use xlink:href="#plaster" transform="rotate(45 90 90)"/>
+  <use xlink:href="#plaster" transform="rotate(-45 90 90)"/>
+</svg>

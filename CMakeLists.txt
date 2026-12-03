@@ -453,7 +453,9 @@ endif()
 # ---------------------------------------------------------------------------
 # Install
 # ---------------------------------------------------------------------------
-install(TARGETS ${PROJECT_NAME} RUNTIME DESTINATION bin)
+if(NOT IOS)
+    install(TARGETS ${PROJECT_NAME} RUNTIME DESTINATION bin)
+endif()
 
 # ---------------------------------------------------------------------------
 # The window launcher (macOS)
@@ -467,7 +469,7 @@ install(TARGETS ${PROJECT_NAME} RUNTIME DESTINATION bin)
 # library, so it builds in seconds:
 #
 #   ./MyGameRecomp_window [--title T] [--size WxH] -- ./MyGameRecomp <args>
-if(APPLE)
+if(APPLE AND NOT IOS)
     enable_language(OBJC)
     add_executable(${PROJECT_NAME}_window "${PS3RECOMP_DIR}/tools/host_window/host_window.m")
     target_include_directories(${PROJECT_NAME}_window PRIVATE "${PS3RECOMP_DIR}/libs/video")
@@ -476,4 +478,32 @@ if(APPLE)
     target_link_libraries(${PROJECT_NAME}_window PRIVATE
         "-framework AppKit" "-framework Metal" "-framework QuartzCore" "-framework IOSurface")
     install(TARGETS ${PROJECT_NAME}_window RUNTIME DESTINATION bin)
+endif()
+
+# ---------------------------------------------------------------------------
+# The iPhone app (scripts/ios_build.sh, scripts/ios_ipa.sh)
+# ---------------------------------------------------------------------------
+# One process there: ios/main.m owns the UIKit side and calls main.cpp's
+# pain_main on a thread. The player's game files are not part of the bundle.
+if(IOS)
+    enable_language(OBJC)
+    target_sources(${PROJECT_NAME} PRIVATE ios/main.m ios/PadView.m)
+    set_source_files_properties(ios/main.m ios/PadView.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(${PROJECT_NAME} PRIVATE "-framework UIKit" "-framework GameController")
+    set(PAIN_IOS_VERSION "0.2.23" CACHE STRING "The iPhone app's version")
+    if(CMAKE_OSX_SYSROOT MATCHES "[Ss]imulator")
+        set(PAIN_IOS_PLATFORM iPhoneSimulator)
+    else()
+        set(PAIN_IOS_PLATFORM iPhoneOS)
+    endif()
+    set_target_properties(${PROJECT_NAME} PROPERTIES
+        MACOSX_BUNDLE ON
+        OUTPUT_NAME PAIN
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/ios/Info.plist.in"
+        MACOSX_BUNDLE_EXECUTABLE_NAME PAIN
+        MACOSX_BUNDLE_GUI_IDENTIFIER com.stripeyhorse.painrecomp
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PAIN_IOS_VERSION}"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PAIN_IOS_VERSION}")
+    add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/ios/Resources" "$<TARGET_BUNDLE_DIR:${PROJECT_NAME}>")
 endif()

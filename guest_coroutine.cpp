@@ -15,8 +15,8 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
-#include <ucontext.h>
-#ifdef __APPLE__
+#include "host_context.h"
+#if defined(__APPLE__) && !defined(PS3_HOST_CONTEXT_ASM)
 static_assert(sizeof(ucontext_t) > 64, "Darwin ucontext requires embedded machine state");
 #endif
 #endif

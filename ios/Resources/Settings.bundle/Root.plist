@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>PreferenceSpecifiers</key>
+    <array>
+        <dict>
+            <key>Type</key><string>PSMultiValueSpecifier</string>
+            <key>Title</key><string>On-screen controls</string>
+            <key>Key</key><string>controlsBelow</string>
+            <key>DefaultValue</key><integer>0</integer>
+            <key>Titles</key><array><string>Over the game</string><string>Below the game</string></array>
+            <key>Values</key><array><integer>0</integer><integer>1</integer></array>
+        </dict>
+        <dict>
+            <key>Type</key><string>PSToggleSwitchSpecifier</string>
+            <key>Title</key><string>Show frame rate</string>
+            <key>Key</key><string>showFPS</string>
+            <key>DefaultValue</key><false/>
+        </dict>
+    </array>
+</dict>
+</plist>
