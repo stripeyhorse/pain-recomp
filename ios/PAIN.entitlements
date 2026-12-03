@@ -2,7 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>com.apple.developer.kernel.extended-virtual-addressing</key><true/>
+    <!-- Also gives the process the 64 GB address map (xnu proc_apply_jit_and_vm_policies). Free Apple accounts
+         cannot have extended-virtual-addressing, so do not ask for it. -->
     <key>com.apple.developer.kernel.increased-memory-limit</key><true/>
 </dict>
 </plist>
